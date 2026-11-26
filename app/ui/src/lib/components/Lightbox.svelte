@@ -22,6 +22,7 @@
   import ConvertMenu from "./ConvertMenu.svelte";
   import { clamp } from "../utils/misc";
   import { copyImageToClipboard } from "../media";
+  import { mediaSrc } from "../utils/mediasrc";
 
   interface Props {
     items: LightboxItem[];
@@ -143,7 +144,7 @@
       {#key item.key}
         {#if item.kind === "video"}
           <!-- svelte-ignore a11y_media_has_caption -->
-          <video src={item.url} poster={item.poster ?? undefined} controls autoplay class="max-h-full max-w-full"></video>
+          <video use:mediaSrc={{ url: item.url, lazy: "now" }} poster={item.poster ?? undefined} controls autoplay class="max-h-full max-w-full"></video>
         {:else}
           {#if item.thumb && !fullLoaded}
             <img src={item.thumb} alt="" aria-hidden="true" class="pointer-events-none absolute max-h-full max-w-full scale-105 blur-md" data-testid="lightbox-placeholder" />

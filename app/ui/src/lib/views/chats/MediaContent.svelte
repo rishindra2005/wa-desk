@@ -7,6 +7,7 @@
   import { downloadMedia, openExternal, saveMedia, mediaLabel } from "../../media";
   import { formatSize } from "../../utils/format";
   import { extOf } from "../../utils/text";
+  import { mediaSrc } from "../../utils/mediasrc";
 
   interface Props {
     message: Message;
@@ -69,9 +70,9 @@
 {:else if media.kind === "video"}
   <div class="relative w-72 max-w-full overflow-hidden rounded-md bg-black">
     <!-- svelte-ignore a11y_media_has_caption -->
-    <video src={media.url} poster={media.thumb_url ?? undefined} controls preload="none" class="block max-h-72 w-full" data-testid="media-video"></video>
+    <video use:mediaSrc={{ url: media.url, lazy: "play" }} poster={media.thumb_url ?? undefined} controls preload="none" class="block max-h-72 w-full" data-testid="media-video"></video>
     <button class="absolute right-1.5 top-1.5 rounded-md bg-black/50 p-1 text-white hover:bg-black/70" aria-label="Open video in viewer" onclick={() => onview(message)}><Play size={14} /></button>
   </div>
 {:else if media.kind === "audio"}
-  <audio src={media.url} controls preload="none" class="h-10 w-72 max-w-full" data-testid="media-audio"></audio>
+  <audio use:mediaSrc={{ url: media.url, lazy: "visible" }} controls preload="none" class="h-10 w-72 max-w-full" data-testid="media-audio"></audio>
 {/if}

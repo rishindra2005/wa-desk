@@ -12,6 +12,7 @@
   import ConvertMenu from "./ConvertMenu.svelte";
   import TextPreview from "./TextPreview.svelte";
   import { extOf } from "../utils/text";
+  import { mediaSrc } from "../utils/mediasrc";
 
   interface Props {
     chatJid: string;
@@ -85,9 +86,9 @@
       </div>
     {:else if preview.kind === "video" && preview.url}
       <!-- svelte-ignore a11y_media_has_caption -->
-      <div class="flex min-h-0 flex-1 items-center justify-center bg-black"><video src={preview.url} poster={media?.thumb_url ?? undefined} controls class="max-h-full max-w-full"></video></div>
+      <div class="flex min-h-0 flex-1 items-center justify-center bg-black"><video use:mediaSrc={{ url: preview.url, lazy: "now" }} poster={media?.thumb_url ?? undefined} controls class="max-h-full max-w-full"></video></div>
     {:else if preview.kind === "audio" && preview.url}
-      <div class="flex flex-1 items-center justify-center p-6"><audio src={preview.url} controls></audio></div>
+      <div class="flex flex-1 items-center justify-center p-6"><audio use:mediaSrc={{ url: preview.url, lazy: "now" }} controls></audio></div>
     {:else if preview.kind === "text"}
       <TextPreview text={text ?? ""} />
     {:else}
