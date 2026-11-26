@@ -279,6 +279,10 @@ pub const LOCK_NAME: &str = ".wa-desk-bridge.lock";
 pub const RECHECKS: u32 = 3;
 /// Gap between those probes (3 probes span about 6 s).
 pub const RECHECK_GAP: Duration = Duration::from_secs(3);
+/// While another bridge serves the store, how often Auto mode checks it is still there.
+pub const WATCH_GAP: Duration = Duration::from_secs(10);
+/// Missed checks in a row before Auto mode starts its own bridge.
+pub const WATCH_MISSES: u32 = 3;
 
 /// Asks whether the bridge is managed by something else (systemd).
 #[async_trait::async_trait]
@@ -547,8 +551,44 @@ impl Supervisor {
         on_issue: IssueFn,
     ) {
         self.started.store(true, Ordering::SeqCst);
-        self.run_inner(cfg, spawner, probe, on_issue).await;
+        loop {
+            let watch = self
+                .run_inner(
+                    cfg.clone(),
+                    spawner.clone(),
+                    probe.clone(),
+                    on_issue.clone(),
+                )
+                .await;
+            if !watch || self.cancel.is_cancelled() || !self.wait_until_gone(&*probe).await {
+                break;
+            }
+            tracing::info!("the other bridge stopped answering; starting the bundled one");
+        }
         self.finished.cancel();
+    }
+
+    /// Wait until the bridge port has not answered for WATCH_MISSES checks in a row.
+    /// Returns false if the supervisor was stopped meanwhile.
+    async fn wait_until_gone(&self, probe: &dyn Probe) -> bool {
+        let clock = self.clock.lock().clone();
+        let mut misses = 0;
+        loop {
+            tokio::select! {
+                () = self.cancel.cancelled() => return false,
+                () = clock.sleep(WATCH_GAP) => {}
+            }
+            // A fake clock returns at once; never starve other tasks.
+            tokio::task::yield_now().await;
+            if probe.is_up().await {
+                misses = 0;
+            } else {
+                misses += 1;
+                if misses >= WATCH_MISSES {
+                    return true;
+                }
+            }
+        }
     }
 
     async fn run_inner(
@@ -557,10 +597,10 @@ impl Supervisor {
         spawner: Arc<dyn Spawner>,
         probe: Arc<dyn Probe>,
         on_issue: IssueFn,
-    ) {
+    ) -> bool {
         if self.cancel.is_cancelled() {
             self.set(SupervisorState::Stopped, None, None);
-            return;
+            return false;
         }
         let (port, local) = cfg.addr.as_ref().map_or((0, false), |a| (a.1, a.2));
         let have_bin = cfg.binary.as_ref().is_some_and(|b| b.is_file());
@@ -576,7 +616,7 @@ impl Supervisor {
                     None,
                     Some(format!("Managed by the systemd user unit {SYSTEMD_UNIT}.")),
                 );
-                return;
+                return false;
             }
         }
         let mut reachable = local && probe.is_up().await;
@@ -610,7 +650,7 @@ impl Supervisor {
                             )
                         };
                         self.set(st, None, Some(why.to_string()));
-                        return;
+                        return cfg.mode != BridgeMode::Bundled;
                     }
                     Err(e) => {
                         self.set(
@@ -618,7 +658,7 @@ impl Supervisor {
                             None,
                             Some(format!("Cannot take the store lock: {e}")),
                         );
-                        return;
+                        return false;
                     }
                 };
                 return self
@@ -645,6 +685,7 @@ impl Supervisor {
             ),
         };
         self.set(state, None, detail);
+        matches!(d, Decision::External)
     }
 
     async fn supervise(
@@ -655,9 +696,9 @@ impl Supervisor {
         probe: Arc<dyn Probe>,
         on_issue: IssueFn,
         lock: StoreLock,
-    ) {
+    ) -> bool {
         let Some(binary) = cfg.binary.clone() else {
-            return;
+            return false;
         };
         let cwd = cfg
             .bridge_store
@@ -694,7 +735,7 @@ impl Supervisor {
                         () = self.cancel.cancelled() => {
                             child.terminate(STOP_GRACE).await;
                             self.set(SupervisorState::Stopped, None, None);
-                            return;
+                            return false;
                         }
                         r = child.wait() => r,
                     }
@@ -705,7 +746,7 @@ impl Supervisor {
                 let detail = format!("{reason}. See {LOG_NAME} in the logs folder.");
                 self.set(SupervisorState::GaveUp, None, Some(detail.clone()));
                 on_issue("The WhatsApp bridge keeps crashing", &detail);
-                return;
+                return false;
             };
             drop(lock.take());
             self.status.lock().restarts += 1;
@@ -714,7 +755,7 @@ impl Supervisor {
             tokio::select! {
                 () = self.cancel.cancelled() => {
                     self.set(SupervisorState::Stopped, None, None);
-                    return;
+                    return false;
                 }
                 () = tokio::time::sleep(delay) => {}
             }
@@ -726,7 +767,7 @@ impl Supervisor {
                     None,
                     Some("Another bridge now answers on the bridge port.".into()),
                 );
-                return;
+                return true;
             }
             match StoreLock::try_acquire(&lock_file) {
                 Ok(Some(l)) => lock = Some(l),
@@ -736,7 +777,7 @@ impl Supervisor {
                         None,
                         Some("Another process now holds the store lock.".into()),
                     );
-                    return;
+                    return true;
                 }
             }
         }

@@ -12,7 +12,8 @@ use parking_lot::Mutex;
 use wa_core::types::{BridgeMode, SupervisorState};
 use wa_desk_lib::bridge_supervisor::{
     Clock, Config, Decision, Probe, RECHECK_GAP, RestartPolicy, RotatingLog, RunningChild,
-    SpawnSpec, Spawner, StoreLock, Supervisor, Systemd, decide, lock_path, parse_bridge_url,
+    SpawnSpec, Spawner, StoreLock, Supervisor, Systemd, WATCH_GAP, decide, lock_path,
+    parse_bridge_url,
 };
 // The systemd check is only exercised by the unix tests below.
 #[cfg(unix)]
@@ -257,6 +258,20 @@ impl Probe for CountingProbe {
         let mut c = self.calls.lock();
         *c += 1;
         *c >= self.up_from
+    }
+}
+
+struct GoneAfter {
+    calls: Mutex<u32>,
+    up_for: u32,
+}
+
+#[async_trait::async_trait]
+impl Probe for GoneAfter {
+    async fn is_up(&self) -> bool {
+        let mut c = self.calls.lock();
+        *c += 1;
+        *c <= self.up_for
     }
 }
 
@@ -586,7 +601,10 @@ async fn a_bridge_that_comes_up_during_the_rechecks_is_external() {
         vec![],
     );
     until(&e.sup, |s| s.state == SupervisorState::External).await;
-    assert_eq!(clock.0.lock().len(), 1);
+    assert_eq!(
+        clock.0.lock().iter().filter(|d| **d == RECHECK_GAP).count(),
+        1
+    );
     assert!(e.spawner.specs.lock().is_empty());
 }
 
@@ -653,6 +671,81 @@ async fn after_a_crash_a_stolen_lock_switches_to_external() {
     assert!(stolen.is_some(), "lock released when the child exits");
     until(&e.sup, |s| s.state == SupervisorState::External).await;
     assert_eq!(e.spawner.specs.lock().len(), 1);
+}
+
+#[tokio::test]
+async fn auto_takes_over_when_the_outside_bridge_goes_away() {
+    let clock = Arc::new(FakeClock::default());
+    let probe = Arc::new(GoneAfter {
+        calls: Mutex::new(0),
+        up_for: 2,
+    });
+    let e = start_with(
+        tempfile::tempdir().unwrap(),
+        BridgeMode::Auto,
+        true,
+        probe,
+        Arc::new(NoSystemd),
+        clock.clone(),
+        vec![Ok(None)],
+    );
+    until(&e.sup, |s| s.state == SupervisorState::Running).await;
+    assert_eq!(e.spawner.specs.lock().len(), 1);
+    let watch_sleeps = clock.0.lock().iter().filter(|d| **d == WATCH_GAP).count();
+    assert!(
+        watch_sleeps >= 3,
+        "expected at least 3 WATCH_GAP sleeps, got {watch_sleeps}"
+    );
+    e.sup.stop().await;
+}
+
+#[tokio::test]
+async fn auto_keeps_watching_while_the_outside_bridge_answers() {
+    let clock = Arc::new(FakeClock::default());
+    let e = start_with(
+        tempfile::tempdir().unwrap(),
+        BridgeMode::Auto,
+        true,
+        Arc::new(FakeProbe(true)),
+        Arc::new(NoSystemd),
+        clock,
+        vec![],
+    );
+    until(&e.sup, |s| s.state == SupervisorState::External).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(e.sup.status().state, SupervisorState::External);
+    assert!(e.spawner.specs.lock().is_empty());
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), e.sup.stop())
+            .await
+            .is_ok(),
+        "stop() must cancel the watch loop and return promptly"
+    );
+}
+
+#[tokio::test]
+async fn external_mode_does_not_watch() {
+    let clock = Arc::new(FakeClock::default());
+    let e = start_with(
+        tempfile::tempdir().unwrap(),
+        BridgeMode::External,
+        true,
+        Arc::new(FakeProbe(true)),
+        Arc::new(NoSystemd),
+        clock.clone(),
+        vec![],
+    );
+    until(&e.sup, |s| s.state == SupervisorState::Disabled).await;
+    assert!(
+        tokio::time::timeout(Duration::from_secs(1), e.sup.stop())
+            .await
+            .is_ok(),
+        "run should finish promptly without watching"
+    );
+    assert_eq!(
+        clock.0.lock().iter().filter(|d| **d == WATCH_GAP).count(),
+        0
+    );
 }
 
 // --------------------------------------------------------------------- log
