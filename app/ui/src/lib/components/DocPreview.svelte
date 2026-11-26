@@ -10,6 +10,7 @@
   import ErrorPanel from "./ErrorPanel.svelte";
   import EmptyState from "./EmptyState.svelte";
   import ConvertMenu from "./ConvertMenu.svelte";
+  import TextPreview from "./TextPreview.svelte";
   import { extOf } from "../utils/text";
 
   interface Props {
@@ -88,7 +89,7 @@
     {:else if preview.kind === "audio" && preview.url}
       <div class="flex flex-1 items-center justify-center p-6"><audio src={preview.url} controls></audio></div>
     {:else if preview.kind === "text"}
-      <pre class="min-h-0 flex-1 select-text overflow-auto whitespace-pre-wrap p-4 font-mono text-xs">{text ?? ""}</pre>
+      <TextPreview text={text ?? ""} />
     {:else}
       <EmptyState icon={FileQuestion} title="No preview for this file" message={preview.note ?? "Open it externally or save a copy."} />
     {/if}

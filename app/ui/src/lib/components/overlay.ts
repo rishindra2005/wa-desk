@@ -37,6 +37,8 @@ export function trapFocus(node: HTMLElement, close: Closer) {
     const top = stack[stack.length - 1];
     if (!top || top.id !== id) return;
     if (e.key === "Escape") {
+      // Widgets inside the overlay that use Escape themselves (e.g. the find bar) opt out.
+      if ((e.target as Element | null)?.closest?.("[data-own-escape]")) return;
       e.preventDefault();
       e.stopPropagation();
       top.close();

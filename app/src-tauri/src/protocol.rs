@@ -124,6 +124,64 @@ fn guess(path: &Path) -> String {
         .unwrap_or_else(|| "application/octet-stream".into())
 }
 
+/// Real audio/video type from the file's first bytes. File names can lie: WhatsApp Web
+/// sends MP3 voice notes that are stored as `.ogg`.
+fn sniff(path: &Path) -> Option<&'static str> {
+    let mut head = [0u8; 16];
+    let n = std::fs::File::open(path).ok()?.read(&mut head).ok()?;
+    match &head[..n] {
+        [b'O', b'g', b'g', b'S', ..] => Some("audio/ogg"),
+        [b'I', b'D', b'3', ..] => Some("audio/mpeg"),
+        [b'f', b'L', b'a', b'C', ..] => Some("audio/flac"),
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'A',
+            b'V',
+            b'E',
+            ..,
+        ] => Some("audio/wav"),
+        [b'#', b'!', b'A', b'M', b'R', ..] => Some("audio/amr"),
+        [0x1A, 0x45, 0xDF, 0xA3, ..] => Some("video/webm"),
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] => Some("video/mp4"),
+        // ADTS AAC: 12-bit sync, layer bits 00.
+        [0xFF, b, ..] if b & 0xF6 == 0xF0 => Some("audio/aac"),
+        // MPEG audio frame sync (11 bits) with a valid layer.
+        [0xFF, b, ..] if b & 0xE0 == 0xE0 && b & 0x06 != 0 => Some("audio/mpeg"),
+        _ => None,
+    }
+}
+
+/// `claimed` unless it is an audio/video (or unknown) type and the bytes say otherwise.
+/// An MP4 container keeps an `audio/...` claim as `audio/mp4`.
+fn real_type(path: &Path, claimed: String) -> String {
+    let base = claimed
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let media = base.starts_with("audio/")
+        || base.starts_with("video/")
+        || base == "application/octet-stream"
+        || base.is_empty();
+    if !media {
+        return claimed;
+    }
+    match sniff(path) {
+        Some("video/mp4") if base.starts_with("audio/") => "audio/mp4".into(),
+        Some(t) if t != base => t.into(),
+        _ => claimed,
+    }
+}
+
 async fn resolve_message(
     core: &AppCore,
     chat: &str,
@@ -144,7 +202,8 @@ async fn target_for(core: &AppCore, req: MediaRequest) -> Result<Target, AppErro
             message_id,
         } => {
             let (path, meta) = resolve_message(core, &chat_jid, &message_id).await?;
-            let ct = meta.and_then(|m| m.mime).unwrap_or_else(|| guess(&path));
+            let claimed = meta.and_then(|m| m.mime).unwrap_or_else(|| guess(&path));
+            let ct = real_type(&path, claimed);
             Ok(Target {
                 path,
                 content_type: ct,
@@ -359,5 +418,40 @@ mod tests {
         std::fs::write(&p, b"0123456789").unwrap();
         assert_eq!(read_range(&p, 3, 4).unwrap(), b"3456");
         assert_eq!(read_range(&p, 8, 10).unwrap(), b"89");
+    }
+
+    #[test]
+    fn real_type_from_bytes() {
+        let d = tempfile::tempdir().unwrap();
+        let write = |name: &str, bytes: &[u8]| {
+            let p = d.path().join(name);
+            std::fs::write(&p, bytes).unwrap();
+            p
+        };
+
+        let mp3_id3 = write("id3.ogg", b"ID3\x04\0\0\0\0\0\0");
+        assert_eq!(real_type(&mp3_id3, "audio/ogg".into()), "audio/mpeg");
+
+        let mp3_sync = write("sync.ogg", &[0xFF, 0xFB, 0x90, 0x64]);
+        assert_eq!(real_type(&mp3_sync, "audio/ogg".into()), "audio/mpeg");
+
+        let ogg = write("real.ogg", b"OggS\0\x02");
+        assert_eq!(real_type(&ogg, "audio/ogg".into()), "audio/ogg");
+
+        let aac = write("aac.ogg", &[0xFF, 0xF1, 0x50, 0x80]);
+        assert_eq!(real_type(&aac, "audio/ogg".into()), "audio/aac");
+
+        let m4a = write("m4a.ogg", b"\0\0\0\x20ftypM4A ");
+        assert_eq!(real_type(&m4a, "audio/ogg".into()), "audio/mp4");
+        assert_eq!(real_type(&m4a, "video/quicktime".into()), "video/mp4");
+
+        let non_media = write("img.jpg", b"ID3\x04");
+        assert_eq!(real_type(&non_media, "image/jpeg".into()), "image/jpeg");
+
+        let empty = write("empty.ogg", b"");
+        assert_eq!(real_type(&empty, "audio/ogg".into()), "audio/ogg");
+
+        let missing = d.path().join("does-not-exist.ogg");
+        assert_eq!(real_type(&missing, "audio/ogg".into()), "audio/ogg");
     }
 }

@@ -436,10 +436,12 @@ body {
   white-space: pre;
   cursor: text;
   transform-origin: 0% 0%;
+  -webkit-user-select: text;
   user-select: text;
 }
 .textLayer > :not(.markedContent),
 .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
   --font-height: 0;
   font-size: calc(var(--text-scale-factor) * var(--font-height));
   --scale-x: 1;
@@ -452,6 +454,24 @@ body {
 .textLayer ::selection {
   background: rgb(37 99 235 / 0.35);
 }
+/* While the mouse is down, endOfContent covers the page so drags over gaps keep the selection (as in pdf.js's viewer). */
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.textLayer.selecting .endOfContent {
+  top: 0;
+}
+.textLayer br::selection {
+  background: transparent;
+}
+.textLayer mark.find-hit { background: rgb(250 204 21 / 0.45); color: transparent; border-radius: 2px; margin: -1px; padding: 1px; }
+.textLayer mark.find-hit.find-current { background: rgb(249 115 22 / 0.7); }
 /* Spinners that only appear when loading takes longer than 150 ms. */
 @keyframes late-fade {
   to { opacity: 1; }
