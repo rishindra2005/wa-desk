@@ -51,7 +51,7 @@ base64 = "0.22"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 nix = { version = "0.30", features = ["signal", "process"] }
 parking_lot = "0.12"
-dirs = "6.0"
+dirs = "7.0"
 url = "2.5"
 percent-encoding = "2.3"
 mime_guess = "2.0"
