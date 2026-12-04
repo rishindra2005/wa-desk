@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CallRecord } from "../bindings/CallRecord";
 import {
-  callDetail, callDuration, callTitle, direction, filterQuery, isMissedForMe, isRinging, missedSince, pillText, ringLabel, sortCalls, upsertCall,
+  callDetail, callDuration, callTitle, direction, filterQuery, isMissedForMe, isRinging, isRingingNow, RING_MAX_AGE_S, missedSince, pillText, ringLabel, sortCalls, upsertCall,
 } from "./calls";
 import { timeOfDay } from "./format";
 
@@ -32,7 +32,7 @@ describe("call rows", () => {
     expect(direction(mk({}))).toBe("incoming");
     expect(direction(mk({ result: "missed" }))).toBe("missed");
     expect(direction(mk({ result: "rejected" }))).toBe("declined");
-    expect(direction(mk({ result: "in_progress" }))).toBe("ringing");
+    expect(direction(mk({ result: "in_progress", ts: Math.floor(Date.now() / 1000) - 5 }))).toBe("ringing");
     expect(direction(mk({ is_from_me: true, result: "missed" }))).toBe("outgoing");
   });
   it("titles", () => {
@@ -43,7 +43,7 @@ describe("call rows", () => {
     expect(callTitle(mk({ is_group: true, result: "missed" }))).toBe("Missed group voice call");
     expect(callTitle(mk({ is_from_me: true }))).toBe("Outgoing voice call");
     expect(callTitle(mk({ is_from_me: true, result: "missed" }))).toBe("Unanswered voice call");
-    expect(callTitle(mk({ result: "in_progress" }))).toBe("Incoming voice call");
+    expect(callTitle(mk({ result: "in_progress", ts: Math.floor(Date.now() / 1000) - 5 }))).toBe("Incoming voice call");
   });
   it("details", () => {
     expect(callDetail(mk({}))).toBe("Incoming · 3 min");
@@ -98,5 +98,22 @@ describe("queries and ordering", () => {
     expect(out).toHaveLength(2);
     expect(out.find((c) => c.call_id === "a")?.result).toBe("missed");
     expect(upsertCall(out, mk({ call_id: "z", ts: 9 }))[0]?.call_id).toBe("z");
+  });
+});
+
+describe("stale in-progress calls", () => {
+  const nowS = 1_800_000_000;
+  it("rings only while fresh", () => {
+    expect(isRingingNow(mk({ result: "in_progress", ts: nowS - 10 }), nowS)).toBe(true);
+    expect(isRingingNow(mk({ result: "in_progress", ts: nowS - RING_MAX_AGE_S }), nowS)).toBe(true);
+    expect(isRingingNow(mk({ result: "in_progress", ts: nowS - 3600 }), nowS)).toBe(false);
+    expect(isRingingNow(mk({ result: "in_progress", is_from_me: true, ts: nowS - 10 }), nowS)).toBe(false);
+    expect(isRingingNow(mk({ result: "missed", ts: nowS - 10 }), nowS)).toBe(false);
+  });
+  it("direction of an hour-old in-progress call", () => {
+    const old = Math.floor(Date.now() / 1000) - 3600;
+    expect(direction(mk({ result: "in_progress", ts: old }))).toBe("missed");
+    expect(direction(mk({ result: "in_progress", ts: old, is_from_me: true }))).toBe("outgoing");
+    expect(direction(mk({ result: "missed", ts: old }))).toBe("missed");
   });
 });

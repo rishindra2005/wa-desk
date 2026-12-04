@@ -1294,7 +1294,7 @@ impl AppCore {
     async fn handle_calls(&self, calls: &[CallRecord], settings: &Settings) {
         for c in calls {
             emit_typed(&*self.emitter, events::CALL_UPDATE, c);
-            let note = call_notification(c);
+            let note = call_notification(c, chrono::Utc::now().timestamp());
             if note.is_none() && !c.is_from_me {
                 self.notes.close_call(&c.chat_jid).await;
             }
@@ -1591,17 +1591,29 @@ fn should_notify(m: &IncomingMessage, me: &[String]) -> bool {
     true
 }
 
+/// A call rings for about a minute; an `in_progress` call older than this is stale.
+pub(crate) const RING_MAX_AGE_SECS: i64 = 120;
+/// Missed calls older than this do not raise a notification.
+const MISSED_NOTE_MAX_AGE_SECS: i64 = 600;
+/// Tolerated clock skew for calls stamped slightly in the future.
+const CALL_CLOCK_SKEW_SECS: i64 = 60;
+
 /// Notification for a ringing incoming call or a call that just became missed.
-fn call_notification(c: &CallRecord) -> Option<(String, String)> {
+/// Stale calls (see `RING_MAX_AGE_SECS`) never notify.
+fn call_notification(c: &CallRecord, now: i64) -> Option<(String, String)> {
     if c.is_from_me {
         return None;
     }
+    let recent = |max_age: i64| now - c.ts <= max_age && c.ts - now <= CALL_CLOCK_SKEW_SECS;
     let (icon, kind) = match c.media {
         CallMedia::Voice => ("📞", "Voice"),
         CallMedia::Video => ("📹", "Video"),
     };
     match c.result {
         CallResult::InProgress => {
+            if !recent(RING_MAX_AGE_SECS) {
+                return None;
+            }
             let title = if c.is_group {
                 format!("👥 Group call in {}", c.chat_name)
             } else {
@@ -1610,6 +1622,9 @@ fn call_notification(c: &CallRecord) -> Option<(String, String)> {
             Some((title, "Answer on your phone".into()))
         }
         CallResult::Missed => {
+            if !recent(MISSED_NOTE_MAX_AGE_SECS) {
+                return None;
+            }
             let who = if c.is_group {
                 format!("in {}", c.chat_name)
             } else {
@@ -1806,5 +1821,58 @@ mod open_name_tests {
                 .unwrap()
                 .starts_with(&cache)
         );
+    }
+}
+
+#[cfg(test)]
+mod call_note_tests {
+    use super::*;
+
+    const NOW: i64 = 1_800_000_000;
+
+    fn call(result: CallResult, ts: i64, is_from_me: bool) -> CallRecord {
+        CallRecord {
+            call_id: "C1".into(),
+            chat_jid: "919845012345@s.whatsapp.net".into(),
+            chat_name: "Ananya Rao".into(),
+            caller_jid: "919845012345@s.whatsapp.net".into(),
+            caller_name: "Ananya Rao".into(),
+            avatar_url: String::new(),
+            is_from_me,
+            is_group: false,
+            media: CallMedia::Voice,
+            result,
+            ts,
+            duration_secs: None,
+            ended_at: None,
+            reason: None,
+        }
+    }
+
+    #[test]
+    fn fresh_ringing_call_notifies() {
+        let n = call_notification(&call(CallResult::InProgress, NOW - 10, false), NOW);
+        assert_eq!(n.unwrap().1, "Answer on your phone");
+    }
+
+    #[test]
+    fn stale_ringing_call_is_silent() {
+        assert!(call_notification(&call(CallResult::InProgress, NOW - 3600, false), NOW).is_none());
+    }
+
+    #[test]
+    fn recent_missed_call_notifies() {
+        let n = call_notification(&call(CallResult::Missed, NOW - 60, false), NOW);
+        assert!(n.unwrap().0.contains("Missed"));
+    }
+
+    #[test]
+    fn old_missed_call_is_silent() {
+        assert!(call_notification(&call(CallResult::Missed, NOW - 86_400, false), NOW).is_none());
+    }
+
+    #[test]
+    fn own_call_is_silent() {
+        assert!(call_notification(&call(CallResult::InProgress, NOW - 5, true), NOW).is_none());
     }
 }

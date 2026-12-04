@@ -3,7 +3,7 @@
 import * as api from "../api";
 import type { CallRecord } from "../bindings/CallRecord";
 import { friendly } from "../errors";
-import { isMissedForMe, isRinging, missedSince } from "../utils/calls";
+import { isMissedForMe, isRingingNow, missedSince, RING_MAX_AGE_S } from "../utils/calls";
 import { toAppError } from "../api";
 import { toasts } from "./toasts.svelte";
 
@@ -73,8 +73,7 @@ class CallsState {
     }
     try {
       const recent = await api.listCalls({ chat_jid: null, missed_only: false, media: null, cursor: null, limit: 10 });
-      const fresh = Date.now() / 1000 - 120;
-      for (const c of recent.items) if (isRinging(c) && c.ts > fresh) this.addRinging(c);
+      for (const c of recent.items) if (isRingingNow(c)) this.addRinging(c);
     } catch {
       /* ignore */
     }
@@ -92,7 +91,7 @@ class CallsState {
   }
 
   private onUpdate(c: CallRecord): void {
-    if (isRinging(c)) this.addRinging(c);
+    if (isRingingNow(c)) this.addRinging(c);
     else this.removeRinging(c.call_id);
     if (isMissedForMe(c)) {
       if (this.viewing) this.markSeen();
@@ -108,8 +107,11 @@ class CallsState {
       return;
     }
     this.ringing = [...this.ringing, { call: c, busy: false, error: null }];
+    // Never outlive the call's own age limit, nor the generic banner TTL.
+    const ageMs = Math.max(0, Date.now() - c.ts * 1000);
+    const ttl = Math.max(0, Math.min(RING_TTL_MS, RING_MAX_AGE_S * 1000 - ageMs));
     clearTimeout(this.timers.get(c.call_id));
-    this.timers.set(c.call_id, setTimeout(() => this.removeRinging(c.call_id), RING_TTL_MS));
+    this.timers.set(c.call_id, setTimeout(() => this.removeRinging(c.call_id), ttl));
   }
 
   private removeRinging(callId: string): void {

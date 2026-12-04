@@ -793,8 +793,8 @@ async fn bundle_contains_no_token() {
         let mut f = zip.by_index(i).unwrap();
         let mut s = String::new();
         f.read_to_string(&mut s).unwrap();
-        assert!(!s.contains(TOKEN), "{} leaks the token", f.name());
-        if f.name().contains("system") {
+        assert!(!s.contains(TOKEN), "{} leaks the token", f.name().unwrap());
+        if f.name().unwrap().contains("system") {
             seen_system = true;
             assert!(s.contains("app_version"));
         }

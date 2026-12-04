@@ -25,6 +25,14 @@ export function isRinging(c: Pick<CallRecord, "result" | "is_from_me">): boolean
   return !c.is_from_me && c.result === "in_progress";
 }
 
+/** A call rings for about a minute; an in-progress call older than this is stale. */
+export const RING_MAX_AGE_S = 120;
+
+/** Ringing right now: incoming, unanswered and recent enough to still be ringing. */
+export function isRingingNow(c: Pick<CallRecord, "result" | "is_from_me" | "ts">, nowS = Date.now() / 1000): boolean {
+  return isRinging(c) && nowS - c.ts <= RING_MAX_AGE_S;
+}
+
 /** Missed calls newer than the last visit to the Calls view. */
 export function missedSince(calls: readonly Pick<CallRecord, "result" | "is_from_me" | "ts">[], lastSeenTs: number): number {
   return calls.filter((c) => isMissedForMe(c) && c.ts > lastSeenTs).length;
@@ -39,7 +47,10 @@ export type Direction = "missed" | "declined" | "incoming" | "outgoing" | "ringi
 
 /** How the call looks in the list (drives icon and colour). */
 export function direction(c: CallRecord): Direction {
-  if (c.result === "in_progress") return c.is_from_me ? "outgoing" : "ringing";
+  if (c.result === "in_progress") {
+    if (c.is_from_me) return "outgoing";
+    return isRingingNow(c) ? "ringing" : "missed";
+  }
   if (c.is_from_me) return "outgoing";
   if (c.result === "missed") return "missed";
   if (c.result === "rejected") return "declined";

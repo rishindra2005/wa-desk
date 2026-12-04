@@ -64,7 +64,7 @@ impl RoConn {
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_URI
             | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let conn =
+        let mut conn =
             Connection::open_with_flags(file_uri(path, "mode=ro"), flags).map_err(sql_err)?;
         conn.busy_timeout(RO_BUSY_TIMEOUT).map_err(sql_err)?;
         conn.execute_batch("PRAGMA query_only=1;")
@@ -78,7 +78,8 @@ impl RoConn {
                 let d = cell.load(Ordering::Relaxed);
                 d != DISARMED && base.elapsed().as_nanos() as u64 > d
             }),
-        );
+        )
+        .map_err(sql_err)?;
         Ok(Self {
             conn,
             deadline,

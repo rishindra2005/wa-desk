@@ -1,0 +1,9 @@
+[advisories]
+ignore = [
+  "RUSTSEC-2026-0543", # chrono: unmaintained, used directly by several workspace crates (no fixed release)
+  "RUSTSEC-2024-0370", # proc-macro-error: unmaintained, pulled in by the GTK/Tauri stack (no fixed release)
+  "RUSTSEC-2026-0371", # zbus_names: unmaintained, pulled in by zbus via Tauri (no fixed release)
+  "RUSTSEC-2026-0370", # zvariant: unmaintained, pulled in by zbus via Tauri (no fixed release)
+  "RUSTSEC-2026-0372", # zvariant_derive: unmaintained, pulled in by zbus via Tauri (no fixed release)
+  "RUSTSEC-2024-0429", # glib 0.18: unsound VariantStrIter, pulled in by gtk 0.18 via Tauri/wry (upgrade needs gtk4, not possible here)
+]

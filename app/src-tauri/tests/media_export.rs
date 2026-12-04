@@ -44,7 +44,7 @@ fn read_zip(path: &Path) -> BTreeMap<String, Vec<u8>> {
         let mut f = zip.by_index(i).unwrap();
         let mut data = Vec::new();
         f.read_to_end(&mut data).unwrap();
-        out.insert(f.name().to_string(), data);
+        out.insert(f.name().unwrap().to_string(), data);
     }
     out
 }
