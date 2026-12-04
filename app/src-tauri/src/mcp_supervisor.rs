@@ -364,11 +364,15 @@ impl McpSupervisor {
                 repo_source_dir().as_deref(),
             )
         });
+        let spawner = Arc::new(crate::bridge_supervisor::TrackedSpawner {
+            role: "mcp",
+            file: crate::leftovers::file_path(&paths.app_data),
+        });
         Self::new(McpDeps {
             paths,
             find_uv: Arc::new(find_uv_on_system),
             find_source,
-            spawner: Arc::new(crate::bridge_supervisor::TokioSpawner),
+            spawner,
             probe: Arc::new(HttpPortProbe),
             clock: Arc::new(TokioClock),
             on_issue,

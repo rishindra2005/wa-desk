@@ -378,58 +378,110 @@ impl StoreLock {
 /// Real spawner built on `tokio::process`.
 pub struct TokioSpawner;
 
-struct TokioChild(tokio::process::Child);
+struct TokioChild {
+    child: tokio::process::Child,
+    /// Record file to clear when the child is gone.
+    track: Option<PathBuf>,
+}
+
+impl TokioChild {
+    fn untrack(&self) {
+        if let (Some(file), Some(pid)) = (&self.track, self.child.id()) {
+            let _ = crate::leftovers::remove(file, pid);
+        }
+    }
+}
+
+/// Real spawner that also records each child in the leftovers file, so a
+/// later run can stop it if this app is killed without cleaning up.
+pub struct TrackedSpawner {
+    /// `bridge` or `mcp`.
+    pub role: &'static str,
+    /// The leftovers record file.
+    pub file: PathBuf,
+}
 
 #[async_trait::async_trait]
 impl RunningChild for TokioChild {
     fn pid(&self) -> Option<u32> {
-        self.0.id()
+        self.child.id()
     }
 
     async fn wait(&mut self) -> String {
-        match self.0.wait().await {
+        let r = match self.child.wait().await {
             Ok(s) => format!("exited with {s}"),
             Err(e) => format!("wait failed: {e}"),
-        }
+        };
+        self.untrack();
+        r
     }
 
     async fn terminate(&mut self, grace: Duration) {
         #[cfg(unix)]
-        if let Some(pid) = self.0.id().and_then(|p| i32::try_from(p).ok()) {
-            let _ = nix::sys::signal::kill(
-                nix::unistd::Pid::from_raw(pid),
-                nix::sys::signal::Signal::SIGTERM,
-            );
-            if tokio::time::timeout(grace, self.0.wait()).await.is_ok() {
+        if let Some(pid) = self.child.id().and_then(|p| i32::try_from(p).ok()) {
+            // The child leads its own process group: signal the whole group
+            // so helpers (uv's python) stop with it.
+            let group = nix::unistd::Pid::from_raw(-pid);
+            let _ = nix::sys::signal::kill(group, nix::sys::signal::Signal::SIGTERM);
+            if tokio::time::timeout(grace, self.child.wait()).await.is_ok() {
+                self.untrack();
+                // Sweep stragglers left in the group.
+                let _ = nix::sys::signal::kill(group, nix::sys::signal::Signal::SIGKILL);
                 return;
             }
+            let _ = nix::sys::signal::kill(group, nix::sys::signal::Signal::SIGKILL);
         }
         #[cfg(not(unix))]
         let _ = grace;
-        let _ = self.0.kill().await;
+        let _ = self.child.kill().await;
+        self.untrack();
     }
+}
+
+fn spawn_child(
+    spec: &SpawnSpec,
+    log: Arc<RotatingLog>,
+    track: Option<(&str, &Path)>,
+) -> io::Result<Box<dyn RunningChild>> {
+    let mut cmd = tokio::process::Command::new(&spec.program);
+    cmd.args(&spec.args)
+        .current_dir(&spec.cwd)
+        .envs(spec.env.iter().map(|(k, v)| (k, v)))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(unix)]
+    cmd.process_group(0);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    let mut child = cmd.spawn()?;
+    if let Some(o) = child.stdout.take() {
+        tokio::spawn(pump(o, log.clone()));
+    }
+    if let Some(e) = child.stderr.take() {
+        tokio::spawn(pump(e, log));
+    }
+    let mut tracked = None;
+    if let (Some((role, file)), Some(pid)) = (track, child.id()) {
+        crate::leftovers::record_child(file, role, pid, i32::try_from(pid).ok());
+        tracked = Some(file.to_path_buf());
+    }
+    Ok(Box::new(TokioChild {
+        child,
+        track: tracked,
+    }))
 }
 
 impl Spawner for TokioSpawner {
     fn spawn(&self, spec: &SpawnSpec, log: Arc<RotatingLog>) -> io::Result<Box<dyn RunningChild>> {
-        let mut cmd = tokio::process::Command::new(&spec.program);
-        cmd.args(&spec.args)
-            .current_dir(&spec.cwd)
-            .envs(spec.env.iter().map(|(k, v)| (k, v)))
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true);
-        #[cfg(windows)]
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        let mut child = cmd.spawn()?;
-        if let Some(o) = child.stdout.take() {
-            tokio::spawn(pump(o, log.clone()));
-        }
-        if let Some(e) = child.stderr.take() {
-            tokio::spawn(pump(e, log));
-        }
-        Ok(Box::new(TokioChild(child)))
+        spawn_child(spec, log, None)
+    }
+}
+
+impl Spawner for TrackedSpawner {
+    fn spawn(&self, spec: &SpawnSpec, log: Arc<RotatingLog>) -> io::Result<Box<dyn RunningChild>> {
+        spawn_child(spec, log, Some((self.role, &self.file)))
     }
 }
 

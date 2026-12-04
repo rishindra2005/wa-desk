@@ -844,3 +844,49 @@ async fn open_and_reveal_only_outputs() {
     let e = h.core.reveal_path("relative".into()).await.unwrap_err();
     assert_eq!(e.kind, ErrorKind::Forbidden);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn report_ui_issue_records_and_rate_limits() {
+    let h = harness().await;
+    h.core
+        .report_ui_issue(
+            "internal",
+            &"t".repeat(300),
+            &"link failed ".repeat(300),
+            "open-link",
+        )
+        .unwrap();
+    let list = h.core.list_issues().await.unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].source, "ui.open-link");
+    assert_eq!(list[0].title.chars().count(), 200);
+    assert_eq!(
+        list[0].last_detail.as_deref().map(|d| d.chars().count()),
+        Some(2000)
+    );
+    let e = h
+        .core
+        .report_ui_issue("internal", "t", "", "Bad Source")
+        .unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Invalid);
+    // 19 more distinct reports (own source each, so the store keeps them apart)
+    // fit in the window; the 21st overall is dropped.
+    for i in 0..19 {
+        h.core
+            .report_ui_issue("external", &format!("t{i}"), "", &format!("x{i}"))
+            .unwrap();
+    }
+    h.core
+        .report_ui_issue("external", "dropped", "", "dropped")
+        .unwrap();
+    let titles: Vec<_> = h
+        .core
+        .list_issues()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|i| i.title)
+        .collect();
+    assert_eq!(titles.len(), 20);
+    assert!(!titles.iter().any(|t| t == "dropped"));
+}

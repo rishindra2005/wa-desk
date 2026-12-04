@@ -198,7 +198,7 @@
                     class="text-info underline decoration-1 underline-offset-2 hover:opacity-80"
                     onclick={(e) => {
                       e.preventDefault();
-                      if (p.href) openLink(p.href).catch((err) => toasts.error(err));
+                      if (p.href) openLink(p.href).catch((err) => toasts.error(err, "Couldn't open the link"));
                     }}>{p.text}</a
                   >{:else}{p.text}{/if}{/each}<span class="inline-block {mine ? 'w-[4.5rem]' : 'w-12'}"></span>
             </p>

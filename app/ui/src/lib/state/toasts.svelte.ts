@@ -2,6 +2,7 @@
 
 import { friendly, type ViewId } from "../errors";
 import { toAppError } from "../api";
+import { reportIssue, slugify } from "../report";
 
 export type ToastKind = "success" | "error" | "info" | "warn";
 
@@ -48,6 +49,11 @@ class ToastStore {
     const f = friendly(err);
     const message = [context, f.message].filter(Boolean).join(": ");
     const action = f.action;
+    // Errors whose action points to the System view must leave something there.
+    if (err.kind === "internal" || err.kind === "external") {
+      const title = context || f.title;
+      reportIssue(err.kind, `ui.${slugify(title)}`, title, f.message || err.message);
+    }
     return this.push({
       kind: "error",
       title: f.title,

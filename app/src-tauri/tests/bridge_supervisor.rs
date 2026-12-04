@@ -314,7 +314,9 @@ fn start_with(
 }
 
 async fn until(sup: &Supervisor, f: impl Fn(&wa_core::types::SupervisorStatus) -> bool) {
-    for _ in 0..400 {
+    // Generous: other tests spawn real processes in parallel, which can slow
+    // the fake systemctl/children here. A passing test returns at once.
+    for _ in 0..1500 {
         if f(&sup.status()) {
             return;
         }
@@ -477,7 +479,17 @@ async fn the_lock_is_held_while_running_and_released_on_stop() {
         "lock must be held while the bridge runs"
     );
     e.sup.stop().await;
-    assert!(StoreLock::try_acquire(&path).unwrap().is_some());
+    // A process another test forks at this moment briefly shares the lock's
+    // file descriptor (until its exec closes it), so allow a short retry.
+    let mut freed = false;
+    for _ in 0..100 {
+        if StoreLock::try_acquire(&path).unwrap().is_some() {
+            freed = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(freed, "lock must be released after stop");
 }
 
 #[cfg(target_os = "linux")]
@@ -491,6 +503,17 @@ fn fake_systemctl(dir: &std::path::Path, enabled: bool, active: bool) -> PathBuf
     );
     std::fs::write(&p, body).unwrap();
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // A process another test forks right now may still hold the write handle
+    // until its exec, and running the script then fails with "text file busy".
+    // Wait until it runs so the supervisor never sees that transient error.
+    for _ in 0..200 {
+        match std::process::Command::new(&p).arg("probe").status() {
+            Err(e) if e.raw_os_error() == Some(26) => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            _ => break,
+        }
+    }
     p
 }
 

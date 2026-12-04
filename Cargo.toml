@@ -59,8 +59,14 @@ gtk = "0.18"
 # Linux desktop notifications that can be replaced and withdrawn (5.19.0: 2026-08-09).
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 
+# Debug builds keep line numbers for backtraces but no full debug info: the
+# test binaries each link the whole app, and full info made target/ grow fast.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
 
 [profile.release]
 lto = "thin"

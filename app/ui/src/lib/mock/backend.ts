@@ -403,6 +403,13 @@ export class MockBackend {
         this.issues = this.issues.filter((i) => i.status !== "resolved");
         return before - this.issues.length;
       }
+      case "report_ui_issue": {
+        const r = a as { kind: Issue["kind"]; title: string; detail: string; source: string };
+        if (!/^[a-z0-9._-]{1,64}$/.test(r.source)) fail("invalid", "invalid issue source");
+        const source = r.source.startsWith("ui.") ? r.source : `ui.${r.source}`;
+        this.recordIssue(r.title.slice(0, 200), r.kind, source, r.detail.slice(0, 2000));
+        return null;
+      }
       case "export_issue_bundle": {
         const ids = (a as { ids: number[] | null }).ids;
         const n = ids ? ids.length : this.issues.length;

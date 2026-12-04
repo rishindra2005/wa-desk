@@ -11,6 +11,7 @@ pub mod bridge_supervisor;
 pub mod clipboard;
 pub mod commands;
 pub mod core;
+pub mod leftovers;
 pub mod mcp_supervisor;
 pub mod media_url;
 #[cfg(target_os = "linux")]
@@ -18,6 +19,7 @@ pub mod notify_dbus;
 pub mod protocol;
 pub mod range;
 pub mod tray;
+pub mod ui_report;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -236,6 +238,10 @@ fn setup(
     if let Err(e) = tauri::async_runtime::block_on(core.apply_saved_zoom()) {
         tracing::warn!(error = %e, "could not apply the saved zoom");
     }
+    // Stop children a previous run left behind before any supervisor probes
+    // its port, so an orphan is never mistaken for an external server.
+    leftovers::reap_at_startup(&sup_paths.app_data);
+    install_signal_handlers(&handle);
     start_bridge_supervisor(app, &core, &sup_paths, settings.bridge_mode);
     start_mcp_supervisor(app, &core, &sup_paths, &settings);
     let hidden = start_hidden_arg || settings.start_hidden;
@@ -250,6 +256,40 @@ fn setup(
     Ok(())
 }
 
+/// On SIGTERM, SIGINT or SIGHUP run the same exit path as the tray's Quit
+/// (`RunEvent::Exit` stops both supervisors), with a hard cap so a stuck
+/// shutdown cannot keep the process alive.
+#[cfg(unix)]
+fn install_signal_handlers(handle: &tauri::AppHandle<Wry>) {
+    use tokio::signal::unix::{SignalKind, signal};
+    let handle = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        let (Ok(mut term), Ok(mut int), Ok(mut hup)) = (
+            signal(SignalKind::terminate()),
+            signal(SignalKind::interrupt()),
+            signal(SignalKind::hangup()),
+        ) else {
+            tracing::warn!("could not install signal handlers");
+            return;
+        };
+        let name = tokio::select! {
+            _ = term.recv() => "SIGTERM",
+            _ = int.recv() => "SIGINT",
+            _ = hup.recv() => "SIGHUP",
+        };
+        tracing::info!(signal = name, "shutting down on signal");
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(8));
+            tracing::warn!("shutdown took too long; exiting");
+            std::process::exit(0);
+        });
+        handle.exit(0);
+    });
+}
+
+#[cfg(not(unix))]
+fn install_signal_handlers(_handle: &tauri::AppHandle<Wry>) {}
+
 /// Start the bundled-bridge supervisor in the background (never blocks the
 /// window): it checks for an external bridge first and may spawn the sidecar.
 fn start_bridge_supervisor(
@@ -258,7 +298,7 @@ fn start_bridge_supervisor(
     paths: &Paths,
     mode: wa_core::types::BridgeMode,
 ) {
-    use bridge_supervisor::{Config, Supervisor, TcpProbe, TokioSpawner, parse_bridge_url};
+    use bridge_supervisor::{Config, Supervisor, TcpProbe, TrackedSpawner, parse_bridge_url};
     let sup = Arc::new(Supervisor::new());
     app.manage(sup.clone());
     let addr = parse_bridge_url(&paths.bridge_url);
@@ -275,8 +315,12 @@ fn start_bridge_supervisor(
     let on_issue: bridge_supervisor::IssueFn = Arc::new(move |title, detail| {
         core.record_issue(wa_core::ErrorKind::External, "app.bridge", title, detail);
     });
+    let spawner = Arc::new(TrackedSpawner {
+        role: "bridge",
+        file: leftovers::file_path(&paths.app_data),
+    });
     tauri::async_runtime::spawn(async move {
-        sup.run(cfg, Arc::new(TokioSpawner), probe, on_issue).await;
+        sup.run(cfg, spawner, probe, on_issue).await;
     });
 }
 
@@ -409,6 +453,7 @@ pub fn run() {
             commands::list_issues,
             commands::resolve_issue,
             commands::clear_resolved_issues,
+            commands::report_ui_issue,
             commands::export_issue_bundle,
             commands::get_settings,
             commands::set_settings,

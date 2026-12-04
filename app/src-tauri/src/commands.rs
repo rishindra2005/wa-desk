@@ -305,6 +305,21 @@ pub async fn clear_resolved_issues(core: Core<'_>) -> R<u32> {
     logged("clear_resolved_issues", core.clear_resolved_issues().await)
 }
 
+/// `report_ui_issue` (see docs/CONTRACT.md).
+#[tauri::command]
+pub async fn report_ui_issue(
+    core: Core<'_>,
+    kind: String,
+    title: String,
+    detail: String,
+    source: String,
+) -> R<()> {
+    logged(
+        "report_ui_issue",
+        core.report_ui_issue(&kind, &title, &detail, &source),
+    )
+}
+
 /// `export_issue_bundle` (see docs/CONTRACT.md).
 #[tauri::command]
 pub async fn export_issue_bundle(core: Core<'_>, ids: Option<Vec<i64>>) -> R<String> {

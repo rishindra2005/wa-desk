@@ -231,7 +231,7 @@
           {#if b.description}<p class="text-[13px] text-muted">{b.description}</p>{/if}
           {#if b.email}<p class="flex items-center gap-2 text-[13px]"><Mail size={13} class="text-faint" /> {b.email}</p>{/if}
           {#if b.website}
-            <button class="flex items-center gap-2 text-[13px] text-info hover:underline" onclick={() => b.website && openLink(b.website).catch((e) => toasts.error(e))}><Globe size={13} class="text-faint" /> {b.website}</button>
+            <button class="flex items-center gap-2 text-[13px] text-info hover:underline" onclick={() => b.website && openLink(b.website).catch((e) => toasts.error(e, "Couldn't open the link"))}><Globe size={13} class="text-faint" /> {b.website}</button>
           {/if}
           {#if b.address}<p class="flex items-start gap-2 text-[13px]"><MapPin size={13} class="mt-0.5 shrink-0 text-faint" /> {b.address}</p>{/if}
         </section>

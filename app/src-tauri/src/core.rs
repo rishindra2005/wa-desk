@@ -231,6 +231,7 @@ pub struct AppCore {
     last_bridge: Mutex<Option<ConnectionState>>,
     caches: profile::ProfileCaches,
     warm: Arc<warm::WarmState>,
+    ui_reports: Mutex<crate::ui_report::UiReportLimiter>,
 }
 
 /// Our own user parts (phone and LID) from the name snapshot; empty if unknown yet.
@@ -326,6 +327,7 @@ impl AppCore {
             last_bridge: Mutex::new(None),
             caches: profile::ProfileCaches::default(),
             warm,
+            ui_reports: Mutex::new(Default::default()),
         });
         tracing::info!(own_known = has_me, "app core ready");
         Ok(core)
@@ -1138,6 +1140,24 @@ impl AppCore {
     pub async fn clear_resolved_issues(&self) -> Result<u32> {
         let s = self.issues.clone();
         blocking(move || s.clear_resolved()).await
+    }
+
+    /// `report_ui_issue`: record a frontend-only problem. Invalid input is
+    /// rejected; reports over the rate limit are dropped silently.
+    pub fn report_ui_issue(
+        &self,
+        kind: &str,
+        title: &str,
+        detail: &str,
+        source: &str,
+    ) -> Result<()> {
+        let r = crate::ui_report::validate(kind, title, detail, source)?;
+        if !self.ui_reports.lock().allow(std::time::Instant::now()) {
+            tracing::debug!(source = %r.source, "ui issue report dropped (rate limit)");
+            return Ok(());
+        }
+        self.record_issue(r.kind, &r.source, &r.title, &r.detail);
+        Ok(())
     }
 
     /// `export_issue_bundle`: path of the zip in the exports folder.

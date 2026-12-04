@@ -343,6 +343,22 @@ test.describe("shell", () => {
     await expect(page.getByTestId("view-system")).toBeVisible();
   });
 
+  test("internal error toasts are recorded in System > Issues", async ({ page }) => {
+    await boot(page);
+    await page.evaluate(() => {
+      window.__waMock!.refreshNames = () => {
+        throw new Error("boom from the e2e test");
+      };
+      void (window as unknown as { __waApp: { refreshNames(): Promise<unknown> } }).__waApp.refreshNames();
+    });
+    const toast = page.getByTestId("toast").filter({ hasText: "boom from the e2e test" });
+    await expect(toast).toBeVisible();
+    await toast.getByRole("button", { name: "View issues" }).click();
+    await expect(page.getByTestId("view-system")).toBeVisible();
+    await page.getByRole("tab", { name: /Issues/ }).click();
+    await expect(page.getByTestId("issue-row").filter({ hasText: "Couldn't refresh names" })).toBeVisible();
+  });
+
   test("live incoming messages appear in the open chat", async ({ page }) => {
     await boot(page);
     await openChat(page, "Ananya Rao");

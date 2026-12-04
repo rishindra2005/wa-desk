@@ -64,6 +64,7 @@ Calling conventions:
 | `list_issues` | none | `Issue[]` (open first, then by `last_seen` desc) |
 | `resolve_issue` | `{ id: number }` | `void` |
 | `clear_resolved_issues` | none | `number` |
+| `report_ui_issue` | `{ kind: ErrorKind, title: string, detail: string, source: string }` | `void`: records a frontend-only problem as an Issue. `source` is `[a-z0-9._-]`, 1 to 64 chars, and is stored with a `ui.` prefix; `title` is clamped to 200 chars and `detail` to 2000. Bad input is `invalid`; more than 20 reports a minute are dropped silently. The store dedupes as for any issue |
 | `export_issue_bundle` | `{ ids: number[] \| null }` | `string`: path of the zip in the exports folder |
 | `get_settings` | none | `Settings` |
 | `set_settings` | `{ settings: Settings }` | `Settings`. `Settings.bridge_mode` (`auto` \| `external` \| `bundled`, default `auto`) decides who runs the bridge and is read at app start: `auto` uses a bridge that already answers on the bridge URL and otherwise spawns the bundled `wa-bridge` sidecar; `external` never spawns; `bundled` always spawns and reports an `error` state if the port is taken. `Settings.mcp_enabled` (default `true`) and `Settings.mcp_port` (default `8771`, 1024 to 65535 and not the bridge port, else `invalid`) control the bundled MCP server and, unlike `bridge_mode`, apply immediately: `set_settings` starts, stops or restarts the server before it returns (it does not wait for the server to answer; poll `mcp_status`) |

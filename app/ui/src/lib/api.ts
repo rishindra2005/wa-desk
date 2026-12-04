@@ -183,6 +183,8 @@ export const queryLogs = (filter: LogFilter) => call<LogLine[]>("query_logs", { 
 export const listIssues = () => call<Issue[]>("list_issues");
 export const resolveIssue = (id: number) => call<void>("resolve_issue", { id });
 export const clearResolvedIssues = () => call<number>("clear_resolved_issues");
+export const reportUiIssue = (kind: ErrorKind, title: string, detail: string, source: string) =>
+  call<void>("report_ui_issue", { kind, title, detail, source });
 export const exportIssueBundle = (ids: number[] | null) => call<string>("export_issue_bundle", { ids });
 export const getSettings = () => call<Settings>("get_settings");
 export const setSettings = (settings: Settings) => call<Settings>("set_settings", { settings });
@@ -195,7 +197,7 @@ export const COMMANDS = [
   "refresh_chat_names", "archive_count", "set_archived", "set_pinned", "set_muted", "resync_chat_state", "send_message", "stage_pasted_file", "copy_image", "set_zoom", "react", "mark_read", "list_calls", "reject_call",
   "connection_status", "bridge_supervisor", "mcp_status", "reconnect", "start_job", "cancel_job", "list_jobs", "list_rules", "save_rule",
   "delete_rule", "test_rule", "automation_log", "set_automation_enabled", "query_logs", "list_issues",
-  "resolve_issue", "clear_resolved_issues", "export_issue_bundle", "get_settings", "set_settings",
+  "resolve_issue", "clear_resolved_issues", "report_ui_issue", "export_issue_bundle", "get_settings", "set_settings",
 ] as const;
 export type CommandName = (typeof COMMANDS)[number];
 
