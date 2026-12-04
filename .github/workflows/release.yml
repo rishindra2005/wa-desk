@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
       - name: Wait for the commit's CI run to succeed
@@ -61,7 +61,7 @@ jobs:
     outputs:
       release_id: ${{ steps.create.outputs.id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
           fetch-depth: 0
@@ -101,7 +101,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
           submodules: true
@@ -122,7 +122,7 @@ jobs:
         with:
           key: release
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
@@ -134,7 +134,7 @@ jobs:
           npm run build
 
       # The WhatsApp bridge (Go, cgo for SQLite) ships inside the app as a Tauri sidecar.
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: bridge/whatsapp-bridge/go.mod
           cache-dependency-path: bridge/whatsapp-bridge/go.sum
@@ -146,7 +146,7 @@ jobs:
           ls -la app/src-tauri/binaries/
 
       - name: Build and upload to the draft release
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:

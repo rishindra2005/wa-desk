@@ -29,9 +29,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: System dependencies
-        uses: awalsh128/cache-apt-pkgs-action@v1.4.3
+        uses: awalsh128/cache-apt-pkgs-action@v2.0.0
         with:
           packages: ${{ env.TAURI_LINUX_DEPS }}
           version: 1
@@ -52,13 +52,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Downloading LibreOffice etc. from the runner's default mirror took 40-50 min,
       # so use kernel.org's mirror and cache the .debs. apt-get still installs them,
       # so package setup scripts run (e.g. the libblas alternative ffmpeg needs).
       - name: Restore apt archives
         id: apt-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/apt-archives
           key: ${{ runner.os }}-apt-tests-v2-${{ hashFiles('.github/workflows/ci.yml') }}
@@ -78,7 +78,7 @@ jobs:
           sudo chown -R "$USER" ~/apt-archives
       - name: Save apt archives
         if: steps.apt-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/apt-archives
           key: ${{ runner.os }}-apt-tests-v2-${{ hashFiles('.github/workflows/ci.yml') }}
@@ -100,7 +100,7 @@ jobs:
           git diff --exit-code -- app/ui/src/lib/bindings || { echo "::error::bindings out of date; run cargo test -p wa-core and commit"; exit 1; }
       - name: Test report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nextest-junit
           path: target/nextest/ci/junit.xml
@@ -112,8 +112,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
@@ -123,7 +123,7 @@ jobs:
         run: npm ci
       - name: Cache Playwright browsers
         id: pw-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('app/ui/package-lock.json') }}
@@ -151,7 +151,7 @@ jobs:
         run: npx playwright test
       - name: Upload Playwright report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: |
@@ -165,10 +165,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: true
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: bridge/whatsapp-bridge/go.mod
           cache-dependency-path: bridge/whatsapp-bridge/go.sum
@@ -203,14 +203,14 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
@@ -232,10 +232,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: true
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - name: pytest
         working-directory: bridge/whatsapp-mcp-server
         run: uv run --frozen --extra dev pytest -q
@@ -245,7 +245,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: true
       # Rust (ignores for unfixable unmaintained crates live in .cargo/audit.toml)
@@ -255,7 +255,7 @@ jobs:
       - name: cargo audit
         run: cargo audit -D warnings
       # npm
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - name: npm audit (production dependencies)
@@ -265,7 +265,7 @@ jobs:
         working-directory: app/ui
         run: npm audit --audit-level=high || true
       # Go
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: bridge/whatsapp-bridge/go.mod
           cache-dependency-path: bridge/whatsapp-bridge/go.sum
@@ -274,7 +274,7 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@latest
           cd bridge/whatsapp-bridge && "$(go env GOPATH)/bin/govulncheck" ./...
       # Python
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - name: pip-audit
         run: |
           cd bridge/whatsapp-mcp-server
