@@ -5227,7 +5227,7 @@ version = "0.4.0"
 dependencies = [
  "async-trait",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "parking_lot",
  "qrcode",
@@ -5282,7 +5282,7 @@ version = "0.4.0"
 dependencies = [
  "async-trait",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "dirs 7.0.0",
  "gtk",
