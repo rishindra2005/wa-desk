@@ -1023,7 +1023,7 @@ export class MockBackend {
       pairing: "Scan the QR code with your phone to link this device",
       disconnected: "Disconnected from WhatsApp",
       logged_out: "Logged out — link the device again",
-      outdated: "Bridge client is outdated; update whatsmeow",
+      outdated: "WhatsApp rejected this client version. Updating it automatically and retrying.",
       error: "Bridge error",
       unreachable: "Bridge at 127.0.0.1:8080 is not responding",
     };

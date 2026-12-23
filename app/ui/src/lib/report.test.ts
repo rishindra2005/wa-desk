@@ -6,7 +6,7 @@ vi.mock("./api", async (orig) => {
 });
 
 import * as api from "./api";
-import { resetReportDedupe, slugify } from "./report";
+import { installGlobalErrorReporting, isBenignError, resetReportDedupe, slugify } from "./report";
 import { toasts } from "./state/toasts.svelte";
 
 const spy = vi.mocked(api.reportUiIssue);
@@ -47,5 +47,18 @@ describe("slugify", () => {
   it("makes safe ids", () => {
     expect(slugify("Couldn't open")).toBe("couldnt-open");
     expect(slugify("!!!")).toBe("error");
+  });
+});
+
+describe("global error reporting", () => {
+  it("ignores ResizeObserver loop notices but records real errors", () => {
+    expect(isBenignError("ResizeObserver loop completed with undelivered notifications.")).toBe(true);
+    expect(isBenignError("ResizeObserver loop limit exceeded")).toBe(true);
+    expect(isBenignError("TypeError: x is undefined")).toBe(false);
+    installGlobalErrorReporting();
+    window.dispatchEvent(new ErrorEvent("error", { message: "ResizeObserver loop completed with undelivered notifications." }));
+    expect(spy).not.toHaveBeenCalled();
+    window.dispatchEvent(new ErrorEvent("error", { message: "boom" }));
+    expect(spy).toHaveBeenCalledWith("internal", "Unexpected error in the app", "boom", "ui.unhandled");
   });
 });

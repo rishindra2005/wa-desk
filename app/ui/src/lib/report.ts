@@ -39,6 +39,16 @@ export function resetReportDedupe(): void {
   recent.clear();
 }
 
+// Browser notices that reach window "error" but are not failures. WebKit raises
+// the ResizeObserver one whenever a layout settles over two frames; it never
+// affects the app, and recording it buried real problems in System → Issues.
+const BENIGN = [/^ResizeObserver loop (completed with undelivered notifications|limit exceeded)/];
+
+/** True for browser noise that must not be recorded as an issue. */
+export function isBenignError(message: string): boolean {
+  return BENIGN.some((re) => re.test(message));
+}
+
 /** Install global handlers for errors nothing else caught. Records only; no toast. */
 export function installGlobalErrorReporting(): void {
   const first = (stack: unknown): string => {
@@ -46,6 +56,7 @@ export function installGlobalErrorReporting(): void {
     return stack.split("\n").map((l) => l.trim()).find((l, i) => i > 0 && l.length > 0) ?? "";
   };
   const send = (message: string, stack: unknown) => {
+    if (isBenignError(message)) return;
     const line = first(stack);
     reportIssue("internal", "ui.unhandled", "Unexpected error in the app", line ? `${message}\n${line}` : message);
   };
